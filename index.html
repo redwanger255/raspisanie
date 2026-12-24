@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Расписание">
+<title>Мои уроки</title>
+<style>
+:root { color-scheme: dark; }
+body { margin: 0; padding: 16px; min-height: 100vh; box-sizing: border-box; font: 16px -apple-system, sans-serif; color: #fff; background: linear-gradient(#07142B, #1D4E7A) fixed; }
+.card { display: block; width: 100%; box-sizing: border-box; background: #0B1B33cc; border-radius: 8px; padding: 14px; margin: 8px 0; border: 0; color: #fff; font: inherit; text-align: left; }
+#hero { text-align: center; }
+#timer { font-size: 40px; font-variant-numeric: tabular-nums; }
+#days { display: flex; gap: 4px; }
+#days button, .gold { flex: 1; background: #0B1B33cc; color: #fff; border: 0; border-radius: 8px; padding: 10px 0; font: inherit; }
+#days button.on, .gold { background: #FFD166; color: #0B1B33; }
+.gold { width: 100%; margin-top: 8px; }
+dialog { background: #0B1B33; color: #fff; border: 1px solid #FFD166; border-radius: 12px; width: 80%; }
+input { display: block; width: 100%; box-sizing: border-box; margin: 8px 0; font: inherit; padding: 8px; }
+footer { text-align: center; font-size: 11px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<h2>🎄 Мои уроки</h2>
+<div id="hero" class="card"><div id="status"></div><div id="title"></div><div id="timer"></div></div>
+<div id="days"></div>
+<div id="list"></div>
+<button class="gold" id="add">+ Добавить урок</button>
+<button class="gold" id="export">Экспорт в файл</button>
+<button class="gold" id="import">Импорт из файла</button>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<footer>Сделано и разработано blckparlament</footer>
+
+<dialog id="dialog">
+  <form method="dialog">
+    <input id="n" placeholder="Предмет">
+    <input id="s" type="time">
+    <input id="e" type="time">
+    <input id="h" placeholder="Домашнее задание">
+    <button class="gold" value="save">Сохранить</button>
+    <button class="gold" value="delete">Удалить</button>
+    <button class="gold" value="cancel">Отмена</button>
+  </form>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const names = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const today = () => (new Date().getDay() + 6) % 7;
+const clock = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+const minutes = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+let week = {};
+try { week = JSON.parse(localStorage.getItem('week')) || {}; } catch (e) {}
+let day = today(), editing = -1;
+const lessons = d => week['day' + d] || [];
+const persist = () => localStorage.setItem('week', JSON.stringify(week));
+
+function show() {
+  $('days').replaceChildren(...names.map((name, i) => {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.className = i === day ? 'on' : '';
+    b.onclick = () => { day = i; show(); };
+    return b;
+  }));
+  $('list').replaceChildren(...lessons(day).map((l, i) => {
+    const b = document.createElement('button');
+    b.className = 'card';
+    b.style.whiteSpace = 'pre-line';
+    b.textContent = `${clock(l.s)}–${clock(l.e)}  ${l.n}` + (l.h ? `\nДЗ: ${l.h}` : '');
+    b.onclick = () => open(i);
+    return b;
+  }));
+}
+
+function open(i) {
+  editing = i;
+  const list = lessons(day);
+  const start = list.length ? list[list.length - 1].e + 10 : 510;
+  const l = list[i] || { n: '', s: start, e: start + 40, h: '' };
+  $('n').value = l.n; $('h').value = l.h;
+  $('s').value = clock(l.s); $('e').value = clock(l.e);
+  $('dialog').returnValue = '';
+  $('dialog').showModal();
+}
+
+$('dialog').onclose = () => {
+  const action = $('dialog').returnValue;
+  const list = [...lessons(day)];
+  if (action === 'save') {
+    const l = { n: $('n').value.trim(), s: minutes($('s').value), e: minutes($('e').value), h: $('h').value.trim() };
+    if (!l.n || !(l.e > l.s)) return alert('Не сохранено: проверьте название и время');
+    if (editing < 0) list.push(l); else list[editing] = l;
+  } else if (action === 'delete' && editing >= 0) {
+    list.splice(editing, 1);
+  } else return;
+  week['day' + day] = list.sort((a, b) => a.s - b.s);
+  persist(); show(); tick();
+};
+
+function tick() {
+  const d = new Date();
+  const now = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+  const list = lessons(today());
+  const current = list.find(l => now >= l.s * 60 && now < l.e * 60);
+  const lesson = current || list.find(l => l.s * 60 > now);
+  $('status').textContent = current ? 'До конца урока' : lesson ? 'До урока' : 'Сегодня';
+  $('title').textContent = lesson ? lesson.n : list.length ? 'Уроки окончены' : 'Уроков нет';
+  const left = lesson ? (current ? lesson.e : lesson.s) * 60 - now : 0;
+  $('timer').textContent = lesson ? [Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60]
+    .map(x => String(x).padStart(2, '0')).join(':') : '';
+}
+
+$('add').onclick = () => open(-1);
+$('export').onclick = () => {
+  const full = {};
+  for (let d = 0; d < 7; d++) full['day' + d] = lessons(d);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(full, null, 2)], { type: 'application/json' }));
+  a.download = 'raspisanie.json';
+  a.click();
+};
+$('import').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  try {
+    const data = JSON.parse(await $('file').files[0].text());
+    const ok = names.every((_, d) => data['day' + d].every(l =>
+      typeof l.n === 'string' && Number.isInteger(l.s) && Number.isInteger(l.e) && typeof l.h === 'string'));
+    if (!ok) throw new Error();
+    if (confirm('Заменить текущее расписание?')) { week = data; persist(); show(); tick(); }
+  } catch (e) { alert('Это не файл расписания'); }
+  $('file').value = '';
+};
+
+show(); tick(); setInterval(tick, 1000);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
